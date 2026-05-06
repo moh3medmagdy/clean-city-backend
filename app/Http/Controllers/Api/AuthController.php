@@ -3,17 +3,24 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\ForgotPasswordRequest;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Requests\Auth\RegisterRequest;
 use App\Http\Requests\Auth\ResendCodeRequest;
+use App\Http\Requests\Auth\ResetPasswordRequest;
 use App\Http\Requests\Auth\VerifyEmailRequest;
 use App\Http\Resources\UserResource;
+use App\Mail\ResetPasswordMail;
+use App\Mail\VerificationCodeMail;
 use App\Models\Company;
 use App\Models\User;
 use App\Services\VerificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
@@ -24,6 +31,8 @@ class AuthController extends Controller
     {
         $this->verificationService = $verificationService;
     }
+
+    // ==================== REGISTER ====================
 
     public function register(RegisterRequest $request): JsonResponse
     {
@@ -58,20 +67,25 @@ class AuthController extends Controller
 
         $verification = $this->verificationService->createVerification($user);
 
+        // ✅ Send email
+        Mail::to($user->email)->send(new VerificationCodeMail($verification->getAttribute('code'), $user->name));
+
         $token = $user->createToken('auth_token')->plainTextToken;
 
         return response()->json([
             'success' => true,
-            'message' => 'Account created. Please verify your email.',
+            'message' => 'Account created. Please check your email for verification code.',
             'data' => [
                 'user' => new UserResource($user),
                 'token' => $token,
                 'token_type' => 'Bearer',
                 'requires_verification' => true,
-                'verification_code' => config('app.debug') ? $verification->code : null,
+                'verification_code' => config('app.debug') ? $verification->getAttribute('code') : null,
             ]
         ], 201);
     }
+
+    // ==================== VERIFY EMAIL ====================
 
     public function verifyEmail(VerifyEmailRequest $request): JsonResponse
     {
@@ -84,7 +98,9 @@ class AuthController extends Controller
             ], 400);
         }
 
-        $success = $this->verificationService->verifyCode($user, $request->code);
+        // Use input() instead of magic property
+        $code = $request->input('code');
+        $success = $this->verificationService->verifyCode($user, $code);
 
         if (!$success) {
             return response()->json([
@@ -102,9 +118,13 @@ class AuthController extends Controller
         ]);
     }
 
+    // ==================== RESEND CODE ====================
+
     public function resendCode(ResendCodeRequest $request): JsonResponse
     {
-        $user = User::where('email', $request->email)->firstOrFail();
+        // Use input() instead of magic property
+        $email = $request->input('email');
+        $user = User::where('email', $email)->firstOrFail();
 
         if ($user->isVerified()) {
             return response()->json([
@@ -122,14 +142,19 @@ class AuthController extends Controller
 
         $verification = $this->verificationService->createVerification($user);
 
+        // ✅ Send email
+        Mail::to($user->email)->send(new VerificationCodeMail($verification->getAttribute('code'), $user->name));
+
         return response()->json([
             'success' => true,
-            'message' => 'Code sent.',
+            'message' => 'Code sent. Please check your email.',
             'data' => [
-                'verification_code' => config('app.debug') ? $verification->code : null,
+                'verification_code' => config('app.debug') ? $verification->getAttribute('code') : null,
             ]
         ]);
     }
+
+    // ==================== LOGIN ====================
 
     public function login(LoginRequest $request): JsonResponse
     {
@@ -175,6 +200,93 @@ class AuthController extends Controller
         ]);
     }
 
+    // ==================== FORGOT PASSWORD ====================
+
+    public function forgotPassword(ForgotPasswordRequest $request): JsonResponse
+    {
+        $email = $request->input('email');
+        $user = User::where('email', $email)->firstOrFail();
+
+        // Generate token
+        $token = Str::random(64);
+
+        // Save token
+        DB::table('password_reset_tokens')->updateOrInsert(
+            ['email' => $user->email],
+            [
+                'token' => Hash::make($token),
+                'created_at' => now(),
+            ]
+        );
+
+        // Build reset URL (Frontend URL)
+        $resetUrl = config('app.frontend_url', 'http://localhost:3000') 
+            . '/reset-password?token=' . $token 
+            . '&email=' . urlencode($user->email);
+
+        // ✅ Send email
+        Mail::to($user->email)->send(new ResetPasswordMail($token, $user->name, $resetUrl));
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Password reset link sent to your email.',
+        ]);
+    }
+
+    // ==================== RESET PASSWORD ====================
+
+    public function resetPassword(ResetPasswordRequest $request): JsonResponse
+    {
+        $email = $request->input('email');
+        $token = $request->input('token');
+
+        // Find token
+        $resetRecord = DB::table('password_reset_tokens')
+            ->where('email', $email)
+            ->first();
+
+        if (!$resetRecord) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Invalid reset token.',
+            ], 400);
+        }
+
+        // Check if token expired (60 minutes)
+        if (now()->diffInMinutes($resetRecord->created_at) > 60) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Reset token expired.',
+            ], 400);
+        }
+
+        // Verify token
+        if (!Hash::check($token, $resetRecord->token)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Invalid reset token.',
+            ], 400);
+        }
+
+        // Update password
+        $user = User::where('email', $email)->firstOrFail();
+        $user->update([
+            'password' => Hash::make($request->input('password')),
+        ]);
+
+        // Delete token
+        DB::table('password_reset_tokens')
+            ->where('email', $email)
+            ->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Password reset successfully. Please login.',
+        ]);
+    }
+
+    // ==================== LOGOUT ====================
+
     public function logout(Request $request): JsonResponse
     {
         $request->user()->currentAccessToken()->delete();
@@ -194,6 +306,8 @@ class AuthController extends Controller
             'message' => 'Logged out from all devices.',
         ]);
     }
+
+    // ==================== GET USER ====================
 
     public function user(Request $request): JsonResponse
     {
