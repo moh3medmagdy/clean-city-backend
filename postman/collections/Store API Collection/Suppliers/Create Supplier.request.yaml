@@ -1,0 +1,15 @@
+$kind: http-request
+url: http://localhost/store/supplier.php
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "name": "Supplier One",
+      "phone": "01012345678",
+      "email": "supplier1@email.com",
+      "birth_date": "1985-07-12"
+    }
+order: 3000

@@ -1,0 +1,17 @@
+$kind: http-request
+url: http://localhost/store/products.php
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "name": "Laptop",
+      "code": "P1001",
+      "description": "Core i7 Laptop",
+      "image": "uploads/laptop.png",
+      "price": "15000",
+      "supplier_id": 1
+    }
+order: 3000

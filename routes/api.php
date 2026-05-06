@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\ProfileController;
 use Illuminate\Support\Facades\Route;
 
 // ==================== PUBLIC ROUTES ====================
@@ -26,7 +27,7 @@ Route::middleware('auth:sanctum')->group(function () {
     
     Route::prefix('auth')->group(function () {
         
-        // Email Verification (needs auth)
+        // Email Verification
         Route::post('/verify-email', [AuthController::class, 'verifyEmail']);
         
         // User
@@ -35,6 +36,24 @@ Route::middleware('auth:sanctum')->group(function () {
         // Logout
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::post('/logout-all', [AuthController::class, 'logoutAll']);
+        
+    });
+    
+    // ==================== PROFILE ROUTES ====================
+    
+    Route::prefix('profile')->group(function () {
+        
+        // Get profile
+        Route::get('/', [ProfileController::class, 'show']);
+        
+        // Update profile
+        Route::put('/', [ProfileController::class, 'update']);
+        
+        // Change password
+        Route::put('/password', [ProfileController::class, 'changePassword']);
+        
+        // Delete account
+        Route::delete('/', [ProfileController::class, 'destroy']);
         
     });
     

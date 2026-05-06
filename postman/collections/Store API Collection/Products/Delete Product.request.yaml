@@ -1,0 +1,6 @@
+$kind: http-request
+url: http://localhost/store/products.php?id=1
+method: DELETE
+queryParams:
+  id: "1"
+order: 5000

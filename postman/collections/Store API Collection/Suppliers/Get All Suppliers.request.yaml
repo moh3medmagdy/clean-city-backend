@@ -1,0 +1,4 @@
+$kind: http-request
+url: http://localhost/store/supplier.php
+method: GET
+order: 1000
